@@ -32,7 +32,7 @@ Ember's built-in themes reuse colour values from these palettes. Names belong to
 
 ## Hardware protocol reference
 
-Ember's hardware layer is an independent Rust implementation. Device IDs and message layouts were learned from [G-Helper](https://github.com/seerge/g-helper) (GPL-3.0) and [asusctl](https://gitlab.com/asus-linux/asusctl) (MPL-2.0); no source code was copied.
+Ember's hardware layer is an independent Rust implementation. Device IDs and message layouts were learned from [G-Helper](https://github.com/seerge/g-helper) (GPL-3.0) and [asusctl](https://gitlab.com/asus-linux/asusctl) (MPL-2.0); no source code was copied. The per-key keyboard layout (key positions and LED numbers) was worked out from the same two projects' public key maps.
 
 ## Fonts
 

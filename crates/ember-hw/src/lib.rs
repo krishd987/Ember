@@ -8,7 +8,9 @@
 pub mod aura;
 pub mod backend;
 pub mod curve;
+pub mod keyboard;
 pub mod models;
+pub mod readings;
 pub mod system;
 
 use aura::{AuraState, PowerZones};
@@ -70,6 +72,7 @@ pub struct Sensors {
     pub ram_total_gb: f64,
     pub disk_used_gb: f64,
     pub disk_total_gb: f64,
+    pub sources: readings::SensorSources,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -116,6 +119,8 @@ pub enum HwError {
     Curve(#[from] curve::CurveError),
     #[error("couldn't reach the hardware: {0}")]
     Io(String),
+    #[error("Ember couldn't open the laptop's firmware interface, so it can only show readings")]
+    NoFirmware,
 }
 
 /// Outcome of a fan-curve write.
@@ -133,6 +138,7 @@ pub struct Hardware {
     mode: PerfMode,
     custom_curves: bool,
     hot_since: Option<std::time::Instant>,
+    layout: Option<keyboard::KeyboardLayout>,
 }
 
 /// Open the best available backend.
@@ -152,7 +158,13 @@ impl Hardware {
             }
         }
         let mode = backend.stored_mode().unwrap_or(PerfMode::Balanced);
-        Hardware { backend, support, factory, mode, custom_curves: false, hot_since: None }
+        // The simulator borrows the G732 keyboard so per-key lighting can be tried.
+        let layout = if backend.kind() == "simulated" {
+            keyboard::layout_for("G732LXS")
+        } else {
+            keyboard::layout_for(&backend.product())
+        };
+        Hardware { backend, support, factory, mode, custom_curves: false, hot_since: None, layout }
     }
 
     pub fn info(&self) -> DeviceInfo {
@@ -167,12 +179,18 @@ impl Hardware {
     }
 
     pub fn can_write(&self) -> bool {
-        self.support.is_some() || self.backend.kind() == "simulated"
+        match self.backend.kind() {
+            "simulated" => true,
+            "hardware" => self.support.is_some(),
+            _ => false,
+        }
     }
 
     fn require(&self, what: &'static str, ok: impl Fn(&ModelSupport) -> bool) -> Result<(), HwError> {
-        if self.backend.kind() == "simulated" {
-            return Ok(());
+        match self.backend.kind() {
+            "simulated" => return Ok(()),
+            "hardware" => {}
+            _ => return Err(HwError::NoFirmware),
         }
         match &self.support {
             None => Err(HwError::NotVerified),
@@ -247,5 +265,23 @@ impl Hardware {
     pub fn set_power_zones(&mut self, z: &PowerZones) -> Result<(), HwError> {
         self.require("lighting", |m| m.aura)?;
         self.backend.set_power_zones(z)
+    }
+
+    /// The keyboard's per-key layout, if Ember knows this model.
+    pub fn keyboard_layout(&self) -> Option<&keyboard::KeyboardLayout> {
+        self.layout.as_ref()
+    }
+
+    /// Light each key in `keys` (by key id) with its colour and every other
+    /// light with `base`. Replaces any running effect until the next one is set.
+    pub fn set_per_key(
+        &mut self,
+        base: aura::Color,
+        keys: &std::collections::BTreeMap<String, aura::Color>,
+    ) -> Result<(), HwError> {
+        self.require("lighting", |m| m.aura)?;
+        let layout = self.layout.as_ref().ok_or(HwError::Unsupported("per-key lighting"))?;
+        let f = keyboard::frame(layout, base, keys);
+        self.backend.set_per_key(&f)
     }
 }

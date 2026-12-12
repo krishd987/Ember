@@ -108,6 +108,7 @@ function refreshSegments() {
   syncSegmented($("#mode-switch-2"), state.mode, "mode");
   syncSegmented($("#fan-pick"), state.fan, "fan");
   if (state.aura) syncSegmented($("#aura-speed"), state.aura.speed, "speed");
+  if (state.perKey) syncSegmented($("#light-mode"), lightMode(), "lmode");
 }
 
 // ------------------------------------------------------------ theme
@@ -189,8 +190,27 @@ function patchTheme(path, value) {
 const sendPatchNow = debounce((p) => { pending = {}; sendPatch(p); }, 30);
 
 // ------------------------------------------------------------ sensors
+const SOURCE_TEXT = {
+  firmware: "Laptop firmware", gpu_driver: "Graphics driver", windows: "Windows thermal sensor",
+  simulated: "Simulated (Demo mode)", missing: "Not available",
+};
+let lastSources = "";
+function renderSources(src) {
+  if (!src) return;
+  const key = JSON.stringify(src);
+  if (key === lastSources) return;
+  lastSources = key;
+  $("#source-kv").innerHTML = [["CPU temperature", src.cpu_temp], ["GPU temperature", src.gpu_temp], ["Fan speeds", src.fans], ["GPU load and clocks", src.gpu_stats]]
+    .map(([k, v]) => `<div><dt>${k}</dt><dd class="src-${v}">${SOURCE_TEXT[v] || v}</dd></div>`).join("");
+  const missing = Object.values(src).includes("missing");
+  $("#source-note").textContent = Object.values(src).includes("simulated")
+    ? "These numbers are made up by Demo mode. Turn Demo mode off for real readings."
+    : missing ? "GPU readings stay empty while the NVIDIA GPU is asleep, and fan speeds need the firmware interface." : "";
+}
+
 function onSensors(s) {
   state.sensors = s;
+  renderSources(s.sources);
   const cpuT = s.cpu_temp_c, gpuT = s.gpu_temp_c;
   gauge("#gauge-cpu", cpuT); gauge("#gauge-gpu", gpuT);
   tween($("#cpu-temp"), cpuT, (v) => Math.round(v));
@@ -407,65 +427,173 @@ async function applyCurve() {
 
 // ------------------------------------------------------------ lighting
 const EFFECTS = {
-  static: ["Static", '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/>'],
-  breathe: ["Breathing", '<path d="M2 12h4l2-5 4 10 3-7 2 2h5"/>'],
-  color_cycle: ["Colour cycle", '<path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v4h-4"/>'],
-  rainbow: ["Rainbow", '<path d="M3 17a9 9 0 0 1 18 0"/><path d="M7 17a5 5 0 0 1 10 0"/>'],
-  star: ["Starry night", '<path d="m12 4 1.8 4.6L18 10l-4.2 1.4L12 16l-1.8-4.6L6 10l4.2-1.4z"/><circle cx="19" cy="18" r="1"/><circle cx="5" cy="18" r="1"/>'],
-  rain: ["Rain", '<path d="M7 4v5M12 8v6M17 5v5M9 14v6M15 15v5"/>'],
-  highlight: ["Highlight", '<rect x="4" y="7" width="16" height="10" rx="2"/><path d="M8 11h2"/>'],
-  laser: ["Laser", '<path d="M3 12h18M14 7l5 5-5 5"/>'],
-  ripple: ["Ripple", '<circle cx="12" cy="12" r="2"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="9"/>'],
-  strobe: ["Strobing", '<path d="M13 3 6 13h5l-1 8 7-11h-5z"/>'],
-  comet: ["Comet", '<circle cx="17" cy="7" r="3"/><path d="M14.5 9.5 4 20M12 7 5 14M17 12l-6 6"/>'],
-  flash: ["Flash & dash", '<path d="M4 8h9M4 12h13M4 16h7"/>'],
+  static: ["Static", '<rect x="5" y="5" width="14" height="14" rx="3.5"/><circle cx="12" cy="12" r="2.6" class="fill"/>'],
+  breathe: ["Breathing", '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="6.5" opacity=".6"/><circle cx="12" cy="12" r="9.5" opacity=".3"/>'],
+  color_cycle: ["Colour cycle", '<path d="M19.5 9A8 8 0 0 0 5 7.5"/><path d="M4.5 15A8 8 0 0 0 19 16.5"/><path d="M5 3.5v4h4M19 20.5v-4h-4"/>'],
+  rainbow: ["Rainbow", '<path d="M3 18a9 9 0 0 1 18 0"/><path d="M6.5 18a5.5 5.5 0 0 1 11 0" opacity=".7"/><path d="M10 18a2 2 0 0 1 4 0" opacity=".45"/>'],
+  star: ["Starry night", '<path d="m9 4 1.3 3.4L13.7 9l-3.4 1.3L9 13.7l-1.3-3.4L4.3 9l3.4-1.6z"/><path d="m17 13 .8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>'],
+  rain: ["Rain", '<path d="M7 3v4M7 11v2M12 6v5M12 15v2M17 3v3M17 10v6M9.5 18v3M14.5 19v2"/>'],
+  highlight: ["Highlight", '<rect x="3" y="8" width="7" height="7" rx="1.8"/><rect x="14" y="8" width="7" height="7" rx="1.8" opacity=".45"/><path d="M6.5 4.5v1.5M3.5 5.5l1 1M9.5 5.5l-1 1"/>'],
+  laser: ["Laser", '<rect x="3" y="9" width="5" height="6" rx="1.5"/><path d="M8 12h13" /><path d="M17 9l3 3-3 3"/>'],
+  ripple: ["Ripple", '<circle cx="12" cy="12" r="1.8" class="fill"/><path d="M8 8.5a5 5 0 0 0 0 7M16 8.5a5 5 0 0 1 0 7M5 5.5a9 9 0 0 0 0 13M19 5.5a9 9 0 0 1 0 13"/>'],
+  strobe: ["Strobing", '<path d="M13 2.5 5.5 13H11l-1 8.5L18 11h-5.5z"/>'],
+  comet: ["Comet", '<circle cx="17.5" cy="6.5" r="3"/><path d="M15.4 8.6 5 19M13 6.5 6 13.5M17.5 11 11 17.5"/>'],
+  flash: ["Flash & dash", '<path d="M3 8h4M10 8h11M3 12h9M15 12h6M3 16h6M12 16h4"/>'],
 };
 const ZONES = { keyboard: "Keyboard", logo: "Logo", lightbar: "Lightbar", lid: "Lid", rear: "Rear light" };
+const GROUP_ZONE = { key: "keyboard", logo: "logo", lightbar: "lightbar", lid: "lid" };
+const U = 40; // px per key unit in the keyboard drawing
 
-function buildLaptop() {
-  const svg = $("#laptop");
-  const rows = [14, 14, 14, 13, 12, 9];
-  let keys = "";
-  const kx0 = 92, ky0 = 228, kw = 376, kh = 118;
-  rows.forEach((n, r) => {
-    const w = kw / n;
-    for (let i = 0; i < n; i++) {
-      const wide = r === 5 && i === 4 ? 3 : 1;
-      if (r === 5 && i > 4 && i < 7) continue;
-      keys += `<rect class="key" data-c="${i / n}" data-r="${r}" x="${kx0 + i * w + 2}" y="${ky0 + r * (kh / 6) + 2}" width="${w * wide - 4}" height="${kh / 6 - 4}" rx="3"/>`;
-    }
-  });
-  svg.innerHTML = `
-    <defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter></defs>
-    <g class="zone" data-zone="rear"><rect class="hit" x="70" y="2" width="420" height="22" rx="8"/>
-      <rect class="glow" x="110" y="10" width="340" height="6" rx="3" filter="url(#soft)"/><rect class="glow core" x="110" y="11" width="340" height="4" rx="2"/></g>
-    <rect class="screen" x="80" y="26" width="400" height="168" rx="12"/>
-    <g class="zone" data-zone="lid"><rect class="hit" x="86" y="32" width="388" height="156" rx="9"/>
-      <rect class="glow" x="96" y="40" width="368" height="3" rx="1.5" opacity=".7"/><rect class="glow" x="96" y="177" width="368" height="3" rx="1.5" opacity=".7"/>
-      <text class="label" x="280" y="118" text-anchor="middle">Lid lights</text></g>
-    <g class="zone" data-zone="logo"><rect class="hit" x="252" y="58" width="56" height="44" rx="10"/>
-      <path class="glow" d="M266 92 280 66l14 26-14-7z" filter="url(#soft)"/><path class="glow core" d="M266 92 280 66l14 26-14-7z"/></g>
-    <path class="body" d="M60 204h440l18 168a14 14 0 0 1-14 16H56a14 14 0 0 1-14-16z"/>
-    <g class="zone" data-zone="keyboard"><rect class="hit" x="86" y="222" width="388" height="130" rx="10"/><g id="keys">${keys}</g></g>
-    <rect x="232" y="356" width="96" height="22" rx="5" fill="none" stroke="rgb(var(--ember-surface2-rgb))"/>
-    <g class="zone" data-zone="lightbar"><rect class="hit" x="40" y="386" width="480" height="28" rx="10"/>
-      <rect class="glow" x="56" y="394" width="448" height="8" rx="4" filter="url(#soft)"/><rect class="glow core" x="56" y="395" width="448" height="5" rx="2.5"/></g>`;
-  $$(".zone", svg).forEach((z) => z.addEventListener("click", () => { state.zone = z.dataset.zone; renderZonePanel(); }));
-  $$(".key", svg).forEach((k) => k.addEventListener("pointerenter", () => (k._hit = performance.now())));
+const pk = {
+  layout: null, // the keyboard drawn on screen
+  paintable: false, // Ember knows this model's per-key layout
+  tool: "brush", color: { r: 245, g: 194, b: 231 }, history: [], painting: false,
+};
+const sameRgb = (a, b) => a && b && a.r === b.r && a.g === b.g && a.b === b.b;
+const mix = (a, b, t) => ({ r: Math.round(a.r + (b.r - a.r) * t), g: Math.round(a.g + (b.g - a.g) * t), b: Math.round(a.b + (b.b - a.b) * t) });
+function hslRgb(h, s, l) {
+  s /= 100; l /= 100;
+  const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = (n) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+  return { r: f(0), g: f(8), b: f(4) };
 }
 
-function renderZonePanel() {
-  $$("#laptop .zone").forEach((z) => {
-    z.classList.toggle("selected", z.dataset.zone === state.zone);
-    z.classList.toggle("off", !state.zones[z.dataset.zone].awake);
+function buildKeyboard() {
+  const L = pk.layout, svg = $("#kb");
+  const x0 = -0.3, y0 = -2.7, w = L.width + 0.6, h = L.height - y0 + 0.2;
+  svg.setAttribute("viewBox", `${x0 * U} ${y0 * U} ${w * U} ${h * U}`);
+  const rows = [...new Set(L.keys.filter((k) => k.group === "key").map((k) => k.y))].sort((a, b) => a - b);
+  const deck = `<rect class="deck" x="${-0.2 * U}" y="${-0.2 * U}" width="${(L.width + 0.4) * U}" height="${(rows.at(-1) + 1.2) * U}" rx="14"/>
+    <rect class="lidline" x="${-0.2 * U}" y="${-2.55 * U}" width="${(L.width + 0.4) * U}" height="${1.75 * U}" rx="12"/>
+    <text class="area-label" x="${0.1 * U}" y="${-1.25 * U}">Lid</text>`;
+  const keys = L.keys.map((k) => {
+    const pad = k.group === "key" ? 3 : 1.5;
+    const label = k.label.length > 4 && k.w < 1.5 ? k.label.slice(0, 4) : k.label;
+    const fs = label.length > 3 ? 9.5 : 12;
+    const shape = k.group === "logo"
+      ? `<path class="cap" d="M${(k.x + k.w / 2) * U} ${(k.y + 0.05) * U} L${(k.x + k.w - 0.15) * U} ${(k.y + k.h) * U} L${(k.x + k.w / 2) * U} ${(k.y + k.h * 0.72) * U} L${(k.x + 0.15) * U} ${(k.y + k.h) * U}Z"/>`
+      : `<rect class="cap" x="${k.x * U + pad}" y="${k.y * U + pad}" width="${k.w * U - 2 * pad}" height="${k.h * U - 2 * pad}" rx="${k.group === "key" ? 6 : 4}"/>`;
+    const text = k.group === "key" && label ? `<text x="${(k.x + k.w / 2) * U}" y="${(k.y + k.h / 2) * U + fs / 3}" font-size="${fs}">${label}</text>` : "";
+    return `<g class="k ${k.group}" data-id="${k.id}" data-group="${k.group}" data-nx="${(k.x + k.w / 2) / L.width}" data-row="${rows.indexOf(k.y)}" role="button" aria-label="${k.label || k.id}">${shape}${text}</g>`;
+  }).join("");
+  svg.innerHTML = deck + keys;
+  $$("#kb .k").forEach((g) => {
+    g.addEventListener("pointerdown", (e) => { e.preventDefault(); keyDown(g.dataset.id); });
+    g.addEventListener("pointerenter", () => { g._hit = performance.now(); if (pk.painting) applyTool(g.dataset.id, true); });
   });
-  const zp = state.zones[state.zone];
-  $("#zone-panel").innerHTML = `<b>${ZONES[state.zone]}</b>` +
-    [["awake", "While on"], ["sleep", "While asleep"], ["boot", "At start-up"], ["shutdown", "At shutdown"]]
-      .map(([k, l]) => `<label><input type="checkbox" data-k="${k}" ${zp[k] ? "checked" : ""} ${state.canWrite ? "" : "disabled"}>${l}</label>`).join("");
-  $$("#zone-panel input").forEach((i) => i.addEventListener("change", async () => {
-    state.zones[state.zone][i.dataset.k] = i.checked;
-    renderZonePanel();
+  addEventListener("pointerup", () => { if (pk.painting) { pk.painting = false; pushPerKey(); } });
+}
+
+// ---------- painting
+const lightMode = () => (state.perKey?.enabled ? "keys" : "effect");
+function keyColor(id) { return state.perKey.keys[id] || state.perKey.base; }
+function snapshot() {
+  pk.history.push(JSON.stringify({ base: state.perKey.base, keys: state.perKey.keys }));
+  if (pk.history.length > 40) pk.history.shift();
+  $("#kb-undo").disabled = false;
+}
+function undo() {
+  const last = pk.history.pop(); if (!last) return;
+  Object.assign(state.perKey, JSON.parse(last));
+  $("#kb-undo").disabled = !pk.history.length;
+  paintKeys(); syncPaintUI(); pushPerKey();
+}
+function keyDown(id) {
+  if (lightMode() !== "keys") { const g = $(`#kb .k[data-id="${id}"]`); if (g) g._hit = performance.now(); return; }
+  if (!state.canWrite) return;
+  if (pk.tool === "pick") { pk.color = { ...keyColor(id) }; setTool("brush"); syncPaintUI(); return; }
+  snapshot();
+  pk.painting = pk.tool === "brush" || pk.tool === "erase";
+  applyTool(id, false);
+  if (!pk.painting) pushPerKey();
+}
+function applyTool(id, dragging) {
+  const P = state.perKey, k = pk.layout.keys.find((x) => x.id === id);
+  if (!k) return;
+  if (pk.tool === "brush") P.keys[id] = { ...pk.color };
+  else if (pk.tool === "erase") delete P.keys[id];
+  else if (pk.tool === "row" && !dragging) {
+    pk.layout.keys.filter((x) => (k.group === "key" ? x.group === "key" && x.y === k.y : x.group === k.group)).forEach((x) => (P.keys[x.id] = { ...pk.color }));
+  } else if (pk.tool === "fill" && !dragging) { P.base = { ...pk.color }; P.keys = {}; }
+  paintKeys();
+}
+function applyPreset(name) {
+  const P = state.perKey, L = pk.layout, a = fromHex(cssVar("--ember-accent")), a2 = fromHex(cssVar("--ember-accent2"));
+  snapshot();
+  const keys = L.keys;
+  if (name === "clear") P.keys = {};
+  if (name === "gradient") keys.forEach((k) => (P.keys[k.id] = mix(a, a2, (k.x + k.w / 2) / L.width)));
+  if (name === "rainbow") keys.forEach((k) => (P.keys[k.id] = hslRgb(((k.x + k.w / 2) / L.width) * 330, 85, 62)));
+  if (name === "rows") {
+    const rows = [...new Set(keys.filter((k) => k.group === "key").map((k) => k.y))].sort((x, y) => x - y);
+    keys.forEach((k) => (P.keys[k.id] = k.group === "key" && rows.indexOf(k.y) % 2 ? a2 : a));
+  }
+  if (name === "wasd") {
+    P.base = mix({ r: 0, g: 0, b: 0 }, a, 0.28); P.keys = {};
+    ["w", "a", "s", "d", "up", "down", "left", "right"].forEach((id) => (P.keys[id] = { ...a2 }));
+    ["esc", "space", "lshift", "lctrl"].forEach((id) => (P.keys[id] = { ...a }));
+  }
+  paintKeys(); syncPaintUI(); pushPerKey();
+}
+function paintKeys() {
+  if (lightMode() !== "keys") return;
+  const bright = 0.3 + 0.7 * (state.aura.brightness / 3);
+  $$("#kb .k").forEach((g) => {
+    const c = toHex(keyColor(g.dataset.id));
+    g.style.setProperty("--c", c);
+    g.style.opacity = state.aura.brightness ? bright : 0.15;
+    g.classList.toggle("painted", !!state.perKey.keys[g.dataset.id]);
+  });
+}
+const pushPerKey = debounce(async () => {
+  try { await call("set_per_key", { perKey: state.perKey }); } catch (e) { toast(String(e), "error"); }
+}, 120);
+async function setLightMode(mode) {
+  if (mode === "keys" && !pk.paintable) return;
+  state.perKey.enabled = mode === "keys";
+  syncLightMode();
+  try { await call("set_per_key", { perKey: state.perKey }); } catch (e) { toast(String(e), "error"); }
+}
+function setTool(t) {
+  pk.tool = t;
+  $$("#kb-tool button").forEach((b) => b.setAttribute("aria-checked", b.dataset.tool === t));
+  $("#kb").dataset.tool = t;
+}
+function syncPaintUI() {
+  $("#kb-color").value = toHex(pk.color);
+  $("#kb-base").value = toHex(state.perKey.base);
+  $$("#kb-swatches button").forEach((b) => b.setAttribute("aria-pressed", sameRgb(fromHex(b.dataset.c), pk.color)));
+}
+function renderSwatches() {
+  const cols = [...new Set(["--ember-accent", "--ember-accent2", "--ember-danger", "--ember-warning", "--ember-success", "--ember-text"].map(cssVar).filter(Boolean)
+    .concat(["#ffffff", "#ff2a2a", "#00e5ff", "#7c4dff"]).map((c) => c.toLowerCase()))];
+  $("#kb-swatches").innerHTML = cols.map((c) => `<button style="--c:${c}" data-c="${c}" title="${c}" aria-label="Colour ${c}"></button>`).join("");
+  $$("#kb-swatches button").forEach((b) => b.addEventListener("click", () => { pk.color = fromHex(b.dataset.c); if (pk.tool === "pick" || pk.tool === "erase") setTool("brush"); syncPaintUI(); }));
+  syncPaintUI();
+}
+function syncLightMode() {
+  const keys = lightMode() === "keys";
+  syncSegmented($("#light-mode"), lightMode(), "lmode");
+  $("#kb-tools").hidden = !keys;
+  $(".effect-tile").classList.toggle("dimmed", keys);
+  $("#kb").classList.toggle("painting", keys);
+  $("#kb-note").textContent = !pk.paintable
+    ? "Key painting isn't available for this model yet. The drawing shows a preview."
+    : keys ? "Click or drag across keys to paint them." : "Preview of the effect on your keyboard.";
+  $$("#light-mode button")[1].disabled = !pk.paintable || !state.canWrite;
+  if (keys) { stopLightPreview(); paintKeys(); }
+  else if (state.ws === 3) startLightPreview();
+  syncAuraUI();
+}
+const effectNote = () => (["highlight", "laser", "ripple"].includes(state.aura?.effect) ? "Reacts to key presses" : "");
+
+function renderZonePanel() {
+  const cols = [["awake", "On"], ["sleep", "Asleep"], ["boot", "Start-up"], ["shutdown", "Shutdown"]];
+  $("#zone-table").innerHTML = `<thead><tr><th></th>${cols.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead><tbody>` +
+    Object.entries(ZONES).map(([z, name]) => `<tr><th scope="row">${name}</th>${cols.map(([k, l]) =>
+      `<td><input type="checkbox" data-z="${z}" data-k="${k}" aria-label="${name}: ${l}" ${state.zones[z][k] ? "checked" : ""} ${state.canWrite ? "" : "disabled"}></td>`).join("")}</tr>`).join("") + "</tbody>";
+  $$("#zone-table input").forEach((i) => i.addEventListener("change", async () => {
+    state.zones[i.dataset.z][i.dataset.k] = i.checked;
     try { await call("set_power_zones", { zones: state.zones }); } catch (e) { toast(String(e), "error"); }
   }));
 }
@@ -473,33 +601,42 @@ function renderZonePanel() {
 function renderEffects() {
   $("#effects").innerHTML = Object.entries(EFFECTS).map(([k, [name, icon]]) =>
     `<button class="effect" role="radio" data-effect="${k}" aria-checked="${state.aura.effect === k}"><svg viewBox="0 0 24 24">${icon}</svg>${name}</button>`).join("");
-  $$("#effects .effect").forEach((b) => b.addEventListener("click", () => { state.aura.effect = b.dataset.effect; syncAuraUI(); pushAura(); }));
+  $$("#effects .effect").forEach((b) => b.addEventListener("click", () => {
+    state.aura.effect = b.dataset.effect;
+    if (state.perKey) state.perKey.enabled = false; // the core turns key colours off too
+    syncAuraUI(); syncLightMode(); pushAura();
+  }));
 }
 function syncAuraUI() {
   const a = state.aura;
-  $$("#effects .effect").forEach((b) => b.setAttribute("aria-checked", b.dataset.effect === a.effect));
+  const keys = lightMode() === "keys";
+  $$("#effects .effect").forEach((b) => b.setAttribute("aria-checked", !keys && b.dataset.effect === a.effect));
   $("#aura-color").value = toHex(a.color);
   $("#aura-color2").value = toHex(a.color2);
   $("#color2-field").hidden = a.effect !== "breathe";
   $("#aura-brightness").value = a.brightness; setFill($("#aura-brightness"));
   $("#aura-bright-val").textContent = a.brightness;
   $("#quick-brightness").value = a.brightness; setFill($("#quick-brightness"));
-  $("#quick-effect").textContent = EFFECTS[a.effect][0];
+  $("#quick-effect").textContent = keys ? "Painted keys" : EFFECTS[a.effect][0];
   $("#quick-bright").textContent = a.brightness ? `Brightness ${a.brightness} of 3` : "Backlight off";
-  $("#quick-swatch").style.background = ["rainbow", "color_cycle"].includes(a.effect)
+  $("#quick-swatch").style.background = keys || ["rainbow", "color_cycle"].includes(a.effect)
     ? "conic-gradient(#f38ba8,#fab387,#f9e2af,#a6e3a1,#89b4fa,#cba6f7,#f38ba8)" : toHex(a.color);
   $("#quick-swatch").style.color = toHex(a.color);
-  $("#effect-note").textContent = ["highlight", "laser", "ripple"].includes(a.effect) ? "Reacts to key presses" : "";
+  $("#effect-note").textContent = keys ? "Your key colours are showing. Pick an effect to switch back." : effectNote();
   syncSegmented($("#aura-speed"), a.speed, "speed");
 }
 const pushAura = debounce(async () => {
-  try { await call("set_aura", { aura: state.aura }); } catch (e) { toast(String(e), "error"); }
+  try {
+    await call("set_aura", { aura: state.aura });
+    // Brightness changes go through the effect message; show painted keys again after.
+    if (state.perKey?.enabled) await call("set_per_key", { perKey: state.perKey });
+  } catch (e) { toast(String(e), "error"); }
 }, 150);
 
-// Live preview of the chosen effect on the drawing.
-let lightRaf = 0, drops = [];
+// Live preview of the chosen effect on the keyboard drawing.
+let lightRaf = 0;
 const hsl = (h, s = 80, l = 68) => `hsl(${h % 360} ${s}% ${l}%)`;
-function startLightPreview() { if (!lightRaf) lightRaf = requestAnimationFrame(lightFrame); }
+function startLightPreview() { if (!lightRaf && lightMode() === "effect") lightRaf = requestAnimationFrame(lightFrame); }
 function stopLightPreview() { cancelAnimationFrame(lightRaf); lightRaf = 0; }
 function lightFrame(now) {
   lightRaf = requestAnimationFrame(lightFrame);
@@ -508,33 +645,25 @@ function lightFrame(now) {
   const t = (now / 1000) * sp;
   const c1 = toHex(a.color), c2 = toHex(a.color2);
   const bright = a.brightness / 3;
-  const keys = $$("#laptop .key");
-  const keyColor = (k) => {
-    const c = +k.dataset.c, r = +k.dataset.r;
+  for (const g of $$("#kb .k")) {
+    const c = +g.dataset.nx, r = +g.dataset.row || 0;
+    let col = c1, o = 1;
     switch (a.effect) {
-      case "breathe": { const s = (Math.sin(t * 2) + 1) / 2; return [Math.sin(t) > 0 ? c1 : c2, 0.15 + 0.85 * s]; }
-      case "color_cycle": return [hsl(t * 60), 1];
-      case "rainbow": return [hsl(c * 300 - t * 120 + r * 12), 1];
-      case "strobe": return [c1, Math.sin(t * 12) > 0 ? 1 : 0.06];
-      case "star": { const s = Math.sin(c * 97 + r * 13 + t * 2.3); return [c1, s > 0.82 ? 1 : 0.12]; }
-      case "rain": { const y = (t * 1.6 + c * 7.3) % 1.6; return [c1, Math.abs(r / 5 - y) < 0.2 ? 1 : 0.1]; }
-      case "comet": { const x = (t * 0.6) % 1.4 - 0.2; const d = x - c; return [c1, d >= 0 && d < 0.25 ? 1 - d * 3.5 : 0.08]; }
-      case "flash": { const x = (t * 0.9) % 1.3 - 0.15; return [c1, Math.abs(x - c) < 0.08 ? 1 : 0.08]; }
-      case "highlight": case "laser": case "ripple": {
-        const age = k._hit ? (now - k._hit) / 700 : 9;
-        return [c1, age < 1 ? 1 - age : 0.1];
-      }
-      default: return [c1, 1];
+      case "breathe": { const s = (Math.sin(t * 2) + 1) / 2; col = Math.sin(t) > 0 ? c1 : c2; o = 0.15 + 0.85 * s; break; }
+      case "color_cycle": col = hsl(t * 60); break;
+      case "rainbow": col = hsl(c * 300 - t * 120 + r * 12); break;
+      case "strobe": o = Math.sin(t * 12) > 0 ? 1 : 0.06; break;
+      case "star": o = Math.sin(c * 97 + r * 13 + t * 2.3) > 0.82 ? 1 : 0.12; break;
+      case "rain": { const y = (t * 1.6 + c * 7.3) % 1.6; o = Math.abs(r / 7 - y) < 0.2 ? 1 : 0.1; break; }
+      case "comet": { const d = ((t * 0.6) % 1.4) - 0.2 - c; o = d >= 0 && d < 0.25 ? 1 - d * 3.5 : 0.08; break; }
+      case "flash": o = Math.abs(((t * 0.9) % 1.3) - 0.15 - c) < 0.08 ? 1 : 0.08; break;
+      case "highlight": case "laser": case "ripple": { const age = g._hit ? (now - g._hit) / 700 : 9; o = age < 1 ? 1 - age : 0.1; break; }
     }
-  };
-  keys.forEach((k) => { const [c, o] = keyColor(k); k.style.fill = c; k.style.opacity = (0.12 + 0.88 * o) * (0.25 + 0.75 * bright); });
-  const zoneCol = a.effect === "rainbow" || a.effect === "color_cycle" ? hsl(t * 60) : a.effect === "breathe" && Math.sin(t) <= 0 ? c2 : c1;
-  const zoneOp = a.effect === "breathe" ? 0.2 + 0.8 * (Math.sin(t * 2) + 1) / 2 : a.effect === "strobe" ? (Math.sin(t * 12) > 0 ? 1 : 0.1) : 1;
-  $$("#laptop .glow").forEach((g) => {
-    const off = !state.zones[g.closest(".zone").dataset.zone].awake;
-    g.style.fill = zoneCol;
-    g.style.opacity = off ? 0.06 : zoneOp * (0.3 + 0.7 * bright);
-  });
+    const zone = GROUP_ZONE[g.dataset.group];
+    const off = zone && state.zones && !state.zones[zone].awake;
+    g.style.setProperty("--c", col);
+    g.style.opacity = off ? 0.08 : (0.12 + 0.88 * o) * (0.25 + 0.75 * bright);
+  }
 }
 
 const KIND_ICON = {
@@ -701,11 +830,17 @@ function renderSettings() {
   const v = d.verified;
   $("#device-kv").innerHTML = [
     ["Model", d.product], ["Processor", d.cpu_name], ["Graphics", d.gpu_name || "Not detected"],
-    ["Connection", d.backend === "simulated" ? "Simulated laptop" : "Laptop firmware + lighting controller"],
-    ["Keyboard", v ? title(v.keyboard) : "Unknown"],
+    ["Connection", { simulated: "Simulated laptop (Demo mode)", hardware: "Laptop firmware + lighting controller", monitor: "Readings only: firmware interface not found" }[d.backend] || d.backend],
+    ["Keyboard", state.info.keyboard ? `Per-key RGB, ${state.info.keyboard.keys.filter((k) => k.group === "key").length} keys` : v ? title(v.keyboard) : "Unknown"],
   ].map(([k, val]) => `<div><dt>${k}</dt><dd>${val}</dd></div>`).join("");
   const acc = $("#access-note");
-  if (d.backend === "simulated") { acc.className = "access ok"; acc.textContent = "Demo mode: changes stay inside Ember."; }
+  const chip = $("#bar-source");
+  chip.hidden = d.backend === "hardware";
+  chip.textContent = d.backend === "simulated" ? "Demo data" : "Readings only";
+  chip.title = d.backend === "simulated" ? "Demo mode is on: readings are simulated. Turn it off in Settings." : "Ember couldn't open the firmware interface. See Settings.";
+  chip.onclick = () => goto(5);
+  if (d.backend === "simulated") { acc.className = "access warn"; acc.textContent = "Demo mode is on, so every reading is simulated and nothing reaches the hardware. Turn it off to see your laptop's real temperatures and fans."; }
+  else if (d.backend === "monitor") { acc.className = "access ro"; acc.textContent = "Ember couldn't open the laptop's firmware interface (ATKACPI), so fan speeds, temperatures and modes aren't available. Install the laptop maker's system control driver, then restart Ember."; }
   else if (v) { acc.className = "access ok"; acc.textContent = `${v.name} is verified. Modes, fan curves and lighting can be changed.`; }
   else { acc.className = "access ro"; acc.textContent = "This model hasn't been tested with Ember yet, so it only shows readings. Nothing is written to the hardware."; }
   $("#demo-toggle").checked = state.info.demo;
@@ -775,8 +910,19 @@ function wire() {
   $("#aura-color").addEventListener("input", (e) => { state.aura.color = fromHex(e.target.value); syncAuraUI(); pushAura(); });
   $("#aura-color2").addEventListener("input", (e) => { state.aura.color2 = fromHex(e.target.value); syncAuraUI(); pushAura(); });
   for (const id of ["#aura-brightness", "#quick-brightness"]) {
-    $(id).addEventListener("input", (e) => { state.aura.brightness = +e.target.value; syncAuraUI(); pushAura(); });
+    $(id).addEventListener("input", (e) => { state.aura.brightness = +e.target.value; syncAuraUI(); paintKeys(); pushAura(); });
   }
+  // Per-key painting
+  $$("#light-mode button").forEach((b) => b.addEventListener("click", () => setLightMode(b.dataset.lmode)));
+  $$("#kb-tool button").forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool)));
+  $("#kb-color").addEventListener("input", (e) => { pk.color = fromHex(e.target.value); if (pk.tool !== "fill" && pk.tool !== "row") setTool("brush"); syncPaintUI(); });
+  $("#kb-base").addEventListener("pointerdown", snapshot);
+  $("#kb-base").addEventListener("input", (e) => { state.perKey.base = fromHex(e.target.value); paintKeys(); pushPerKey(); });
+  $("#kb-preset").addEventListener("change", (e) => { if (e.target.value) applyPreset(e.target.value); e.target.value = ""; });
+  $("#kb-undo").addEventListener("click", undo);
+  addEventListener("keydown", (e) => {
+    if (state.ws === 3 && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && lightMode() === "keys") { e.preventDefault(); undo(); }
+  });
   $("#aura-from-theme").addEventListener("click", () => {
     state.aura.color = fromHex(cssVar("--ember-accent")); state.aura.color2 = fromHex(cssVar("--ember-accent2"));
     syncAuraUI(); pushAura();
@@ -840,13 +986,18 @@ async function loadInfo() {
   state.info = await call("get_info");
   state.aura = state.info.aura;
   state.zones = state.info.zones;
+  state.perKey = state.info.per_key;
+  pk.layout = state.info.keyboard || window.EMBER_KEYBOARD;
+  pk.paintable = !!state.info.keyboard;
+  if (!pk.paintable) state.perKey.enabled = false;
+  pk.history = [];
   onMode(state.info.mode);
-  renderSettings(); renderEffects(); syncAuraUI(); renderZonePanel(); renderDevices(); applyAccess();
+  buildKeyboard(); renderSwatches(); setTool(pk.tool);
+  renderSettings(); renderEffects(); syncAuraUI(); renderZonePanel(); renderDevices(); applyAccess(); syncLightMode();
 }
 
 async function boot() {
   await B.ready;
-  buildLaptop();
   wire();
   const theme = await call("get_theme");
   // Shuffle-on-launch picks a different wallpaper each start.

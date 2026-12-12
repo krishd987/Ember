@@ -743,7 +743,7 @@ checksum = "4ef6b89e5b37196644d8796de5268852ff179b44e96276cf4290264843743bb7"
 
 [[package]]
 name = "ember-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ember-hw",
  "ember-theme",
@@ -756,11 +756,12 @@ dependencies = [
 
 [[package]]
 name = "ember-hw"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hidapi",
  "nvml-wrapper",
  "serde",
+ "serde_json",
  "sysinfo",
  "thiserror 1.0.69",
  "windows-sys 0.59.0",
@@ -768,7 +769,7 @@ dependencies = [
 
 [[package]]
 name = "ember-theme"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
  "serde",

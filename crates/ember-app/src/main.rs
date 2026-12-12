@@ -56,6 +56,8 @@ struct InfoPayload {
     zones: PowerZones,
     demo: bool,
     version: &'static str,
+    keyboard: Option<ember_hw::keyboard::KeyboardLayout>,
+    per_key: settings::PerKey,
 }
 
 #[tauri::command]
@@ -70,6 +72,8 @@ fn get_info(st: Shared) -> InfoPayload {
         zones: s.zones,
         demo: s.demo,
         version: env!("CARGO_PKG_VERSION"),
+        keyboard: hw.keyboard_layout().cloned(),
+        per_key: s.per_key.clone(),
     }
 }
 
@@ -145,7 +149,29 @@ fn reset_curves(st: Shared) -> Result<(), String> {
 #[tauri::command]
 fn set_aura(st: Shared, aura: AuraState) -> Result<(), String> {
     st.hw.lock().unwrap().set_aura(&aura).map_err(err)?;
-    st.settings.lock().unwrap().aura = aura;
+    {
+        let mut s = st.settings.lock().unwrap();
+        s.aura = aura;
+        // Picking an effect turns per-key colours off; they stay saved.
+        s.per_key.enabled = false;
+    }
+    st.save();
+    Ok(())
+}
+
+/// Show painted key colours (enabled) or go back to the saved effect.
+#[tauri::command]
+fn set_per_key(st: Shared, per_key: settings::PerKey) -> Result<(), String> {
+    {
+        let mut hw = st.hw.lock().unwrap();
+        if per_key.enabled {
+            hw.set_per_key(per_key.base, &per_key.keys).map_err(err)?;
+        } else {
+            let aura = st.settings.lock().unwrap().aura.clone();
+            hw.set_aura(&aura).map_err(err)?;
+        }
+    }
+    st.settings.lock().unwrap().per_key = per_key;
     st.save();
     Ok(())
 }
@@ -268,10 +294,19 @@ fn show_main(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
+    // Fit the screen: a 17" 1080p panel at 125–150% scaling has less room
+    // than 1320×840, and a window taller than the screen hides content.
+    let (mut w, mut h) = (1320.0_f64, 840.0_f64);
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let sf = m.scale_factor().max(1.0);
+        let size = m.size();
+        w = w.min(size.width as f64 / sf * 0.92);
+        h = h.min(size.height as f64 / sf * 0.88);
+    }
     let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Ember")
-        .inner_size(1320.0, 840.0)
-        .min_inner_size(1000.0, 660.0)
+        .inner_size(w, h)
+        .min_inner_size(w.min(900.0), h.min(580.0))
         .decorations(false)
         .center()
         .visible(true)
@@ -390,6 +425,9 @@ fn restore_saved(st: &AppState) {
     }
     let _ = hw.set_aura(&s.aura);
     let _ = hw.set_power_zones(&s.zones);
+    if s.per_key.enabled {
+        let _ = hw.set_per_key(s.per_key.base, &s.per_key.keys);
+    }
 }
 
 fn main() {
@@ -429,6 +467,7 @@ fn main() {
             reset_curves,
             set_aura,
             set_power_zones,
+            set_per_key,
             set_demo,
             list_themes,
             get_theme,

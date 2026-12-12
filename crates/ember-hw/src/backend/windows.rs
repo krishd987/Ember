@@ -5,7 +5,7 @@ use super::Backend;
 use crate::aura::{self, AuraState, PowerZones};
 use crate::curve::FanCurve;
 use crate::system::SystemStats;
-use crate::{Fan, HwError, LightingDevice, LightingKind, PerfMode, Sensors};
+use crate::{readings, Fan, HwError, LightingDevice, LightingKind, PerfMode, Sensors};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE};
@@ -123,7 +123,7 @@ impl Acpi {
     }
 }
 
-fn bios_product() -> String {
+pub(crate) fn bios_product() -> String {
     let key = wide(r"HARDWARE\DESCRIPTION\System\BIOS");
     let name = wide("SystemProductName");
     let mut buf = [0u16; 256];
@@ -146,11 +146,82 @@ fn bios_product() -> String {
     String::from_utf16_lossy(&buf[..len])
 }
 
+/// NVIDIA GPU readings through the graphics driver (NVML), when present.
+pub(crate) struct GpuStats {
+    nvml: Option<nvml_wrapper::Nvml>,
+}
+
+impl GpuStats {
+    pub(crate) fn open() -> Self {
+        GpuStats { nvml: nvml_wrapper::Nvml::init().ok() }
+    }
+
+    pub(crate) fn name(&self) -> Option<String> {
+        self.nvml.as_ref()?.device_by_index(0).ok()?.name().ok()
+    }
+
+    /// Fill the GPU fields of `s`; `firmware_temp` is the fallback temperature.
+    pub(crate) fn fill(&self, s: &mut Sensors, firmware_temp: Option<i32>) {
+        let mut driver_temp = None;
+        if let Some(gpu) = self.nvml.as_ref().and_then(|n| n.device_by_index(0).ok()) {
+            use nvml_wrapper::enum_wrappers::device::{Clock, TemperatureSensor};
+            driver_temp = gpu.temperature(TemperatureSensor::Gpu).ok().map(|t| t as f64);
+            s.gpu_usage_pct = gpu.utilization_rates().ok().map(|u| u.gpu as f64);
+            s.gpu_clock_mhz = gpu.clock_info(Clock::Graphics).ok();
+            s.gpu_mem_clock_mhz = gpu.clock_info(Clock::Memory).ok();
+            s.gpu_power_w = gpu.power_usage().ok().map(|mw| mw as f64 / 1000.0);
+            if s.gpu_usage_pct.is_some() || s.gpu_clock_mhz.is_some() {
+                s.sources.gpu_stats = readings::Source::GpuDriver;
+            }
+        }
+        let (t, src) = readings::gpu_temp(driver_temp, firmware_temp);
+        s.gpu_temp_c = t;
+        s.sources.gpu_temp = src;
+    }
+}
+
+/// The hottest Windows thermal zone, in Kelvin, from performance counters.
+pub(crate) fn thermal_zone_kelvin() -> Option<f64> {
+    use windows_sys::Win32::System::Performance::{
+        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+        PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE,
+    };
+    const PDH_MORE_DATA: u32 = 0x8000_07D2;
+    let path = wide(r"\Thermal Zone Information(*)\Temperature");
+    unsafe {
+        let mut query = std::mem::zeroed();
+        if PdhOpenQueryW(std::ptr::null(), 0, &mut query) != 0 {
+            return None;
+        }
+        let mut counter = std::mem::zeroed();
+        let mut best: Option<f64> = None;
+        if PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) == 0 && PdhCollectQueryData(query) == 0 {
+            let (mut size, mut count) = (0u32, 0u32);
+            let rc = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, null_mut());
+            if rc == PDH_MORE_DATA && size > 0 {
+                let items = (size as usize).div_ceil(std::mem::size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>());
+                let mut buf: Vec<PDH_FMT_COUNTERVALUE_ITEM_W> = Vec::with_capacity(items);
+                if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, buf.as_mut_ptr()) == 0 {
+                    buf.set_len(count as usize);
+                    for item in &buf {
+                        if item.FmtValue.CStatus == 0 {
+                            let k = item.FmtValue.Anonymous.doubleValue;
+                            best = Some(best.map_or(k, |b: f64| b.max(k)));
+                        }
+                    }
+                }
+            }
+        }
+        PdhCloseQuery(query);
+        best
+    }
+}
+
 pub struct WindowsBackend {
     acpi: Acpi,
     product: String,
     stats: SystemStats,
-    nvml: Option<nvml_wrapper::Nvml>,
+    gpu: GpuStats,
     hid: Option<hidapi::HidApi>,
 }
 
@@ -161,23 +232,9 @@ impl WindowsBackend {
             acpi,
             product: bios_product(),
             stats: SystemStats::new(),
-            nvml: nvml_wrapper::Nvml::init().ok(),
+            gpu: GpuStats::open(),
             hid: hidapi::HidApi::new().ok(),
         })
-    }
-
-    fn fan_rpm(&self, id: u32) -> Option<u32> {
-        let raw = self.acpi.get(id)?;
-        let fan = raw & 0xffff;
-        if fan > 120 || (fan == 0 && raw < 0) {
-            None
-        } else {
-            Some(fan as u32 * 100)
-        }
-    }
-
-    fn temp(&self, id: u32) -> Option<f64> {
-        self.acpi.get(id).filter(|t| (1..=120).contains(t)).map(|t| t as f64)
     }
 
     /// Send `messages` to every Aura interface whose product id is in `pids`.
@@ -215,16 +272,14 @@ impl Backend for WindowsBackend {
         self.product.clone()
     }
     fn gpu_name(&self) -> Option<String> {
-        self.nvml.as_ref()?.device_by_index(0).ok()?.name().ok()
+        self.gpu.name()
     }
 
     fn sensors(&mut self) -> Sensors {
         let (cpu, freq, ram_used, ram_total, disk_used, disk_total) = self.stats.sample();
         let mut s = Sensors {
-            cpu_temp_c: self.temp(TEMP_CPU),
-            gpu_temp_c: None,
-            cpu_fan_rpm: self.fan_rpm(CPU_FAN),
-            gpu_fan_rpm: self.fan_rpm(GPU_FAN),
+            cpu_fan_rpm: readings::fan_rpm(self.acpi.get(CPU_FAN)),
+            gpu_fan_rpm: readings::fan_rpm(self.acpi.get(GPU_FAN)),
             cpu_usage_pct: cpu,
             cpu_freq_mhz: freq,
             ram_used_gb: ram_used,
@@ -233,17 +288,15 @@ impl Backend for WindowsBackend {
             disk_total_gb: disk_total,
             ..Sensors::default()
         };
-        if let Some(gpu) = self.nvml.as_ref().and_then(|n| n.device_by_index(0).ok()) {
-            use nvml_wrapper::enum_wrappers::device::{Clock, TemperatureSensor};
-            s.gpu_temp_c = gpu.temperature(TemperatureSensor::Gpu).ok().map(|t| t as f64);
-            s.gpu_usage_pct = gpu.utilization_rates().ok().map(|u| u.gpu as f64);
-            s.gpu_clock_mhz = gpu.clock_info(Clock::Graphics).ok();
-            s.gpu_mem_clock_mhz = gpu.clock_info(Clock::Memory).ok();
-            s.gpu_power_w = gpu.power_usage().ok().map(|mw| mw as f64 / 1000.0);
+        if s.cpu_fan_rpm.is_some() || s.gpu_fan_rpm.is_some() {
+            s.sources.fans = readings::Source::Firmware;
         }
-        if s.gpu_temp_c.is_none() {
-            s.gpu_temp_c = self.temp(TEMP_GPU);
-        }
+        let firmware_cpu = self.acpi.get(TEMP_CPU);
+        let zone = if readings::firmware_temp(firmware_cpu).is_none() { thermal_zone_kelvin() } else { None };
+        let (t, src) = readings::cpu_temp(firmware_cpu, zone);
+        s.cpu_temp_c = t;
+        s.sources.cpu_temp = src;
+        self.gpu.fill(&mut s, self.acpi.get(TEMP_GPU));
         s
     }
 
@@ -278,6 +331,12 @@ impl Backend for WindowsBackend {
 
     fn set_power_zones(&mut self, z: &PowerZones) -> Result<(), HwError> {
         self.hid_write(aura::LAPTOP_AURA_PIDS, &[&aura::power_message(z)], false)
+    }
+
+    fn set_per_key(&mut self, frame: &[aura::Color; crate::keyboard::LED_COUNT]) -> Result<(), HwError> {
+        let packets = aura::per_key_packets(frame);
+        let refs: Vec<&[u8]> = packets.iter().map(|p| &p[..]).collect();
+        self.hid_write(aura::LAPTOP_AURA_PIDS, &refs, true)
     }
 
     fn lighting_devices(&self) -> Vec<LightingDevice> {

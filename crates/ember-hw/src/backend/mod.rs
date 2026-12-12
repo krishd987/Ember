@@ -4,6 +4,7 @@ use crate::aura::{AuraState, PowerZones};
 use crate::curve::FanCurve;
 use crate::{Fan, HwError, LightingDevice, PerfMode, Sensors};
 
+pub mod monitor;
 pub mod simulated;
 #[cfg(windows)]
 pub mod windows;
@@ -25,17 +26,29 @@ pub trait Backend: Send {
     fn write_curve(&mut self, f: Fan, c: &FanCurve) -> Result<(), HwError>;
     fn set_aura(&mut self, s: &AuraState) -> Result<(), HwError>;
     fn set_power_zones(&mut self, z: &PowerZones) -> Result<(), HwError>;
+    /// Show one full per-key colour frame (see `aura::per_key_packets`).
+    fn set_per_key(&mut self, frame: &[crate::aura::Color; crate::keyboard::LED_COUNT]) -> Result<(), HwError>;
     fn lighting_devices(&self) -> Vec<LightingDevice>;
 }
 
-/// Real hardware when available, otherwise the simulator.
+/// The simulator when asked for (Demo mode), otherwise real hardware. If the
+/// firmware interface can't be opened, Ember monitors what it can and says so;
+/// it never shows simulated readings as if they were real.
 pub fn detect(force_simulated: bool) -> Box<dyn Backend> {
-    #[cfg(windows)]
-    if !force_simulated {
-        if let Some(b) = windows::WindowsBackend::open() {
-            return Box::new(b);
-        }
+    if force_simulated {
+        return Box::new(simulated::Simulated::new());
     }
-    let _ = force_simulated;
-    Box::new(simulated::Simulated::new())
+    #[cfg(windows)]
+    let found = windows::WindowsBackend::open().map(|b| Box::new(b) as Box<dyn Backend>);
+    #[cfg(not(windows))]
+    let found = None;
+    detect_from(found, false)
+}
+
+/// The choice `detect` makes, given the hardware backend it found (if any).
+pub fn detect_from(found: Option<Box<dyn Backend>>, force_simulated: bool) -> Box<dyn Backend> {
+    if force_simulated {
+        return Box::new(simulated::Simulated::new());
+    }
+    found.unwrap_or_else(|| Box::new(monitor::Monitor::new()))
 }

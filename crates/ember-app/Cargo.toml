@@ -1,6 +1,6 @@
 [package]
 name = "ember-app"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 description = "Ember — performance, fan and lighting control with a riced, theme-able UI"

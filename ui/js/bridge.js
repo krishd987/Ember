@@ -80,6 +80,7 @@
     aura: { effect: "static", color: { r: 203, g: 166, b: 247 }, color2: { r: 245, g: 194, b: 231 }, speed: "normal", brightness: 2 },
     zones: Object.fromEntries(["keyboard", "logo", "lightbar", "lid", "rear"].map((z) => [z, { boot: true, awake: true, sleep: false, shutdown: false }])),
     curves: {}, cpu: 54, gpu: 47, t0: performance.now(), demo: true,
+    per_key: { enabled: false, base: { r: 203, g: 166, b: 247 }, keys: {} },
   };
   const reference = () => ({ points: [30, 40, 50, 60, 70, 80, 90, 100].map((t, i) => ({ temp_c: t, duty: [0, 10, 20, 35, 55, 65, 80, 100][i] })) });
   const shift = { silent: -10, balanced: 0, turbo: 15 };
@@ -113,6 +114,7 @@
       cpu_usage_pct: 22 + 14 * Math.abs(Math.sin(t / 3)), cpu_freq_mhz: 3044 + Math.round(400 * Math.sin(t / 4)),
       gpu_usage_pct: 18 + 10 * Math.abs(Math.sin(t / 5)), gpu_clock_mhz: 1380, gpu_mem_clock_mhz: 6951, gpu_power_w: 35 + heat,
       ram_used_gb: 18.8, ram_total_gb: 31.8, disk_used_gb: 571, disk_total_gb: 1430,
+      sources: { cpu_temp: "simulated", gpu_temp: "simulated", fans: "simulated", gpu_stats: "simulated" },
     };
   }
 
@@ -126,7 +128,8 @@
           { id: "demo-mouse", name: "Gaming mouse", kind: "mouse", controllable: false },
         ],
       },
-      can_write: true, mode: st.mode, aura: clone(st.aura), zones: clone(st.zones), demo: true, version: "0.1.0 (preview)",
+      can_write: true, mode: st.mode, aura: clone(st.aura), zones: clone(st.zones), demo: true, version: "0.2.0 (preview)",
+      keyboard: window.EMBER_KEYBOARD || null, per_key: clone(st.per_key),
     }),
     get_sensors: sensors,
     set_mode: ({ mode }) => { st.mode = mode; emit("mode", mode); },
@@ -140,7 +143,8 @@
       return { applied: { points: pts }, raised_for_safety: raised };
     },
     reset_curves: () => { for (const k of Object.keys(st.curves)) if (k.startsWith(st.mode)) delete st.curves[k]; },
-    set_aura: ({ aura }) => { st.aura = aura; },
+    set_aura: ({ aura }) => { st.aura = aura; st.per_key.enabled = false; },
+    set_per_key: ({ perKey }) => { st.per_key = clone(perKey); },
     set_power_zones: ({ zones }) => { st.zones = zones; },
     set_demo: () => {},
     list_themes: () => (window.EMBER_DEMO?.themes || []).map((t) => ({ ...t.card, customized: !!st.overrides[t.card.id] })),

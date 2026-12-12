@@ -91,6 +91,7 @@ impl Backend for Simulated {
             gpu_clock_mhz: Some(1380),
             gpu_mem_clock_mhz: Some(6951),
             gpu_power_w: Some(35.0 + heat),
+            sources: crate::readings::SensorSources::SIMULATED,
             ram_used_gb: ram_used,
             ram_total_gb: ram_total,
             disk_used_gb: disk_used,
@@ -114,6 +115,9 @@ impl Backend for Simulated {
         Ok(())
     }
     fn set_power_zones(&mut self, _z: &PowerZones) -> Result<(), HwError> {
+        Ok(())
+    }
+    fn set_per_key(&mut self, _frame: &[crate::aura::Color; crate::keyboard::LED_COUNT]) -> Result<(), HwError> {
         Ok(())
     }
     fn lighting_devices(&self) -> Vec<LightingDevice> {

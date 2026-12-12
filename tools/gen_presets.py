@@ -193,7 +193,7 @@ def main():
             fh.write(f"| {P[id]['name']} | {P[id]['src']} | {P[id]['lic']} |\n")
         fh.write("\n## Hardware protocol reference\n\nEmber's hardware layer is an independent Rust implementation. "
                  "Device IDs and message layouts were learned from [G-Helper](https://github.com/seerge/g-helper) "
-                 "(GPL-3.0) and [asusctl](https://gitlab.com/asus-linux/asusctl) (MPL-2.0); no source code was copied.\n\n"
+                 "(GPL-3.0) and [asusctl](https://gitlab.com/asus-linux/asusctl) (MPL-2.0); no source code was copied. The per-key keyboard layout (key positions and LED numbers) was worked out from the same two projects' public key maps.\n\n"
                  "## Fonts\n\nInter and JetBrains Mono, both SIL Open Font License 1.1.\n")
 
 if __name__ == "__main__":

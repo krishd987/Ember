@@ -25,6 +25,25 @@ pub struct Settings {
     pub zones: PowerZones,
     /// Use the simulated laptop instead of real hardware.
     pub demo: bool,
+    /// Colours painted on individual keys.
+    pub per_key: PerKey,
+}
+
+/// Per-key lighting: when enabled it replaces the effect.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PerKey {
+    pub enabled: bool,
+    /// Colour for every key that hasn't been painted.
+    pub base: ember_hw::aura::Color,
+    /// Painted keys, by key id.
+    pub keys: BTreeMap<String, ember_hw::aura::Color>,
+}
+
+impl Default for PerKey {
+    fn default() -> Self {
+        PerKey { enabled: false, base: ember_hw::aura::Color { r: 203, g: 166, b: 247 }, keys: BTreeMap::new() }
+    }
 }
 
 impl Default for Settings {
@@ -39,6 +58,7 @@ impl Default for Settings {
             aura: AuraState::default(),
             zones: PowerZones::default(),
             demo: false,
+            per_key: PerKey::default(),
         }
     }
 }
@@ -75,5 +95,45 @@ impl Settings {
         if std::fs::write(&tmp, text).is_ok() {
             let _ = std::fs::rename(&tmp, dir.join("settings.json"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ember_hw::aura::Color;
+
+    fn dir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("ember-settings-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn key_colours_survive_a_restart() {
+        let d = dir("keys");
+        let mut s = Settings::default();
+        s.per_key.enabled = true;
+        s.per_key.base = Color { r: 1, g: 2, b: 3 };
+        s.per_key.keys.insert("esc".into(), Color { r: 255, g: 0, b: 0 });
+        s.per_key.keys.insert("w".into(), Color { r: 0, g: 255, b: 0 });
+        s.save(&d);
+        let back = Settings::load(&d);
+        assert!(back.per_key.enabled);
+        assert_eq!(back.per_key.base, Color { r: 1, g: 2, b: 3 });
+        assert_eq!(back.per_key.keys.get("esc"), Some(&Color { r: 255, g: 0, b: 0 }));
+        assert_eq!(back.per_key.keys.len(), 2);
+    }
+
+    #[test]
+    fn settings_from_version_0_1_still_load() {
+        let d = dir("old");
+        std::fs::write(d.join("settings.json"), r#"{"theme_id":"nord","mode":"turbo","demo":true}"#).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!(s.theme_id, "nord");
+        assert_eq!(s.mode, PerfMode::Turbo);
+        assert!(!s.per_key.enabled);
+        assert!(s.per_key.keys.is_empty());
     }
 }

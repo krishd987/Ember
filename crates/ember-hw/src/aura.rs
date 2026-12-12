@@ -233,3 +233,35 @@ pub fn power_message(z: &PowerZones) -> [u8; 8] {
 pub fn brightness_message(level: u8) -> [u8; 5] {
     [INPUT_REPORT, 0xba, 0xc5, 0xc4, level.min(3)]
 }
+
+/// Feature reports that show one per-key colour frame: a "start custom
+/// lighting" report, eleven packets of key LEDs (16 each, 7 in the last), and
+/// one packet for the logo, lightbar and lid LEDs. Every report is 64 bytes.
+pub fn per_key_packets(frame: &[Color; crate::keyboard::LED_COUNT]) -> Vec<[u8; 64]> {
+    use crate::keyboard::{KEY_LEDS, LED_COUNT};
+    let mut out = Vec::with_capacity(13);
+    let mut init = [0u8; 64];
+    init[..3].copy_from_slice(&[AURA_REPORT, 0xbc, 0x00]);
+    out.push(init);
+
+    let header = |kind: u8, start: u8, count: u8| {
+        let mut p = [0u8; 64];
+        p[..9].copy_from_slice(&[AURA_REPORT, 0xbc, 0x00, 0x01, kind, if kind == 0x01 { 0x01 } else { 0 }, start, count, 0]);
+        p
+    };
+    let fill = |p: &mut [u8; 64], leds: &[Color]| {
+        for (i, c) in leds.iter().enumerate() {
+            p[9 + 3 * i..12 + 3 * i].copy_from_slice(&[c.r, c.g, c.b]);
+        }
+    };
+    for start in (0..KEY_LEDS).step_by(16) {
+        let count = (KEY_LEDS - start).min(16);
+        let mut p = header(0x01, start as u8, count as u8);
+        fill(&mut p, &frame[start..start + count]);
+        out.push(p);
+    }
+    let mut extras = header(0x04, 0, 0);
+    fill(&mut extras, &frame[KEY_LEDS..LED_COUNT]);
+    out.push(extras);
+    out
+}

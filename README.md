@@ -8,11 +8,15 @@ Ember is an independent project and is not affiliated with any laptop maker.
 
 - **Overview:** CPU and GPU temperature, load, clocks and fan speed, a two-minute temperature graph, memory and storage use.
 - **Performance:** Silent, Balanced and Turbo modes, plus an editable 8-point fan curve for each fan in each mode.
-- **Lighting:** 12 effects with colour, speed and brightness controls. You choose when each zone (keyboard, logo, lightbar, lid, rear) lights up: while on, while asleep, at start-up and at shutdown. A list shows the other lighting devices Ember finds, such as a mouse or an SSD.
+- **Lighting:** 12 effects with colour, speed and brightness controls, previewed on a drawing of your keyboard. On per-key RGB models (G732 for now) **Paint keys** lets you colour every key, the logo, lid strips and lightbar segments one by one, with brush, row, fill, picker, eraser, presets and undo. You choose when each zone (keyboard, logo, lightbar, lid, rear) lights up: while on, while asleep, at start-up and at shutdown. A list shows the other lighting devices Ember finds, such as a mouse or an SSD.
 - **Themes:** 23 presets (Catppuccin, Rosé Pine, Kanagawa, Tokyo Night, Gruvbox, Nord and more), plus Auto from wallpaper. You can tweak colours, fonts, corners, glass, motion and layout; tweaks are saved per theme.
 - **Tray:** closing the window keeps Ember in the tray, where you can switch modes. Run `Ember.exe --tray` to start hidden.
 
 Keyboard shortcuts: `1` to `5` switch pages, `P` hides the interface so you can see the wallpaper, and `Esc` brings it back.
+
+## Readings
+
+**Settings → Where readings come from** shows the source of each reading: laptop firmware, the graphics driver, a Windows thermal sensor, or Demo mode. When Demo mode is on, a **Demo data** chip appears in the top bar. If Ember can't open the laptop's firmware interface, it shows **Readings only** and never substitutes simulated numbers.
 
 ## Safety
 
