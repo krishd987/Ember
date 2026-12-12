@@ -21,8 +21,13 @@ pub struct WallpaperResolution {
 pub fn resolve_wallpapers(w: &WallpaperSettings, root: &Path) -> WallpaperResolution {
     let mut r = WallpaperResolution::default();
     for item in &w.items {
-        // Item paths always use '/', whatever the OS.
-        let path = item.path.split('/').filter(|s| !s.is_empty()).fold(root.to_path_buf(), |p, s| p.join(s));
+        // Relative item paths always use '/', whatever the OS; absolute ones
+        // (e.g. the auto theme's chosen image) are used as they are.
+        let path = if Path::new(&item.path).is_absolute() {
+            PathBuf::from(&item.path)
+        } else {
+            item.path.split('/').filter(|s| !s.is_empty()).fold(root.to_path_buf(), |p, s| p.join(s))
+        };
         if path.is_file() {
             r.found.push(ResolvedWallpaper {
                 id: item.id.clone(),

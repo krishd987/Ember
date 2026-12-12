@@ -1,3 +1,4 @@
+pub mod auto;
 pub mod color;
 pub mod contrast;
 pub mod overrides;
