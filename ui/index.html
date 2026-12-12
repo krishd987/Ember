@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ember</title>
+  <link rel="icon" href="img/icon.png">
+  <link rel="stylesheet" href="css/app.css">
+  <style id="theme-vars"></style>
+</head>
+<body data-ws="1">
+  <div class="backdrop" aria-hidden="true"><div class="art"></div></div>
+  <canvas id="embers" aria-hidden="true"></canvas>
+
+  <div class="shell">
+    <!-- Top bar: workspaces, title, live status, window controls -->
+    <header class="bar" data-tauri-drag-region>
+      <nav class="workspaces" aria-label="Pages">
+        <button class="ws-btn" data-ws="1" aria-label="Overview (1)"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/></svg><span>Overview</span></button>
+        <button class="ws-btn" data-ws="2" aria-label="Performance (2)"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 0-8 8h3m13 0a8 8 0 0 0-8-8m0 8 4-4M12 20v-2"/></svg><span>Performance</span></button>
+        <button class="ws-btn" data-ws="3" aria-label="Lighting (3)"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg><span>Lighting</span></button>
+        <button class="ws-btn" data-ws="4" aria-label="Themes (4)"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-1-.8-1.4-.8-2.3 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4c0-4.7-4-8.5-9-8.5z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/></svg><span>Themes</span></button>
+        <button class="ws-btn" data-ws="5" aria-label="Settings (5)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 10h.1a2 2 0 1 1 0 4H21a1.7 1.7 0 0 0-1.6 1z"/></svg><span>Settings</span></button>
+      </nav>
+
+      <div class="brand" data-tauri-drag-region>
+        <img src="img/icon.png" alt="" width="18" height="18"><b>Ember</b>
+      </div>
+
+      <div class="status" data-tauri-drag-region>
+        <span class="chip mode-chip" id="bar-mode">Balanced</span>
+        <span class="chip"><i class="dot cpu"></i><span id="bar-cpu">–</span></span>
+        <span class="chip"><i class="dot gpu"></i><span id="bar-gpu">–</span></span>
+        <span class="chip clock" id="bar-clock">--:--</span>
+        <div class="winctl">
+          <button id="win-min" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+          <button id="win-max" aria-label="Maximize"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1.5"/></svg></button>
+          <button id="win-close" aria-label="Close to tray"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
+        </div>
+      </div>
+    </header>
+
+    <div class="notice" id="notice" hidden></div>
+
+    <main class="stage">
+      <!-- 1 · Overview -->
+      <section class="ws" data-ws="1" aria-label="Overview">
+        <div class="overview">
+          <div class="tiles">
+            <article class="tile gauge-tile" data-chip="cpu">
+              <header><h3>CPU</h3><span class="muted" id="cpu-name">–</span></header>
+              <div class="gauge" id="gauge-cpu">
+                <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="50"/><circle class="arc" cx="60" cy="60" r="50"/></svg>
+                <div class="gauge-read"><b class="num" id="cpu-temp">–</b><span>°C</span></div>
+              </div>
+              <dl class="facts">
+                <div><dt>Load</dt><dd class="num" id="cpu-load">–</dd></div>
+                <div><dt>Clock</dt><dd class="num" id="cpu-freq">–</dd></div>
+                <div><dt>Fan rpm</dt><dd class="num" id="cpu-fan">–</dd></div>
+              </dl>
+            </article>
+
+            <article class="tile gauge-tile" data-chip="gpu">
+              <header><h3>GPU</h3><span class="muted" id="gpu-name">–</span></header>
+              <div class="gauge alt" id="gauge-gpu">
+                <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="50"/><circle class="arc" cx="60" cy="60" r="50"/></svg>
+                <div class="gauge-read"><b class="num" id="gpu-temp">–</b><span>°C</span></div>
+              </div>
+              <dl class="facts">
+                <div><dt>Load</dt><dd class="num" id="gpu-load">–</dd></div>
+                <div><dt>Clock</dt><dd class="num" id="gpu-clock">–</dd></div>
+                <div><dt>Fan rpm</dt><dd class="num" id="gpu-fan">–</dd></div>
+              </dl>
+            </article>
+
+            <article class="tile mode-tile span-2">
+              <header><h3>Performance mode</h3><span class="muted" id="mode-hint">Quiet fans, cooler chassis.</span></header>
+              <div class="segmented big" id="mode-switch" role="radiogroup" aria-label="Performance mode">
+                <i class="pill"></i>
+                <button role="radio" data-mode="silent"><svg viewBox="0 0 24 24"><path d="M12 3c-3 4-6 6-6 10a6 6 0 0 0 12 0c0-4-3-6-6-10z"/></svg>Silent</button>
+                <button role="radio" data-mode="balanced"><svg viewBox="0 0 24 24"><path d="M12 4v16M5 8h14M7 8l-3 6a3 3 0 0 0 6 0zM17 8l-3 6a3 3 0 0 0 6 0z"/></svg>Balanced</button>
+                <button role="radio" data-mode="turbo"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Turbo</button>
+              </div>
+            </article>
+
+            <article class="tile graph-tile span-2" id="graph-tile">
+              <header><h3>Temperatures</h3><span class="legend"><i class="dot cpu"></i>CPU <i class="dot gpu"></i>GPU</span><span class="muted">last 2 minutes</span></header>
+              <canvas id="temp-graph" height="140"></canvas>
+            </article>
+
+            <article class="tile">
+              <header><h3>Memory</h3></header>
+              <div class="meter"><div class="meter-row"><span>RAM</span><b class="num" id="ram-text">–</b></div><div class="bar-track"><i id="ram-bar"></i></div></div>
+              <div class="meter"><div class="meter-row"><span>Storage</span><b class="num" id="disk-text">–</b></div><div class="bar-track"><i id="disk-bar"></i></div></div>
+            </article>
+
+            <article class="tile light-quick">
+              <header><h3>Lighting</h3><button class="link" data-goto="3">Edit</button></header>
+              <div class="light-now"><i class="light-swatch" id="quick-swatch"></i><div><b id="quick-effect">Static</b><span class="muted" id="quick-bright">Brightness 2 of 3</span></div></div>
+              <input type="range" min="0" max="3" step="1" id="quick-brightness" aria-label="Keyboard brightness">
+            </article>
+          </div>
+
+          <aside class="spotlight">
+            <div class="tile caption">
+              <div><b id="wall-name">No wallpaper yet</b><span class="muted" id="wall-mood">Add images on the Themes page</span></div>
+              <button class="ghost" id="peek-btn" title="Hide the interface to see the art (P)">Peek</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 2 · Performance -->
+      <section class="ws" data-ws="2" aria-label="Performance">
+        <div class="perf">
+          <article class="tile perf-modes">
+            <header><h3>Mode</h3><span class="muted">Each mode keeps its own fan curves.</span></header>
+            <div class="segmented big" id="mode-switch-2" role="radiogroup" aria-label="Performance mode">
+              <i class="pill"></i>
+              <button role="radio" data-mode="silent">Silent</button>
+              <button role="radio" data-mode="balanced">Balanced</button>
+              <button role="radio" data-mode="turbo">Turbo</button>
+            </div>
+            <dl class="facts wide">
+              <div><dt>CPU</dt><dd class="num" id="p-cpu">–</dd></div>
+              <div><dt>GPU</dt><dd class="num" id="p-gpu">–</dd></div>
+              <div><dt>CPU fan</dt><dd class="num" id="p-cpufan">–</dd></div>
+              <div><dt>GPU fan</dt><dd class="num" id="p-gpufan">–</dd></div>
+              <div><dt>GPU power</dt><dd class="num" id="p-gpuw">–</dd></div>
+            </dl>
+          </article>
+
+          <article class="tile curve-tile">
+            <header>
+              <h3>Fan curve</h3>
+              <div class="segmented small" id="fan-pick" role="tablist" aria-label="Fan">
+                <i class="pill"></i>
+                <button role="tab" data-fan="cpu">CPU fan</button>
+                <button role="tab" data-fan="gpu">GPU fan</button>
+              </div>
+              <span class="muted grow" id="curve-note">Drag the points. The dashed line is the factory curve.</span>
+            </header>
+            <div class="curve-wrap">
+              <svg id="curve" viewBox="0 0 640 300" role="img" aria-label="Fan curve editor"></svg>
+            </div>
+            <footer class="actions">
+              <span class="muted" id="curve-safety"></span>
+              <button class="ghost" id="curve-reset">Reset to factory</button>
+              <button class="primary" id="curve-apply">Apply curve</button>
+            </footer>
+          </article>
+        </div>
+      </section>
+
+      <!-- 3 · Lighting -->
+      <section class="ws" data-ws="3" aria-label="Lighting">
+        <div class="lighting">
+          <article class="tile device-tile">
+            <header><h3>Your laptop</h3><span class="muted">Select a zone to choose when it lights up.</span></header>
+            <div class="laptop-wrap"><svg id="laptop" viewBox="0 0 560 420" aria-label="Laptop lighting preview"></svg></div>
+            <div class="zone-panel" id="zone-panel"></div>
+          </article>
+
+          <div class="light-side">
+            <article class="tile">
+              <header><h3>Effect</h3><span class="muted" id="effect-note"></span></header>
+              <div class="effects" id="effects" role="radiogroup" aria-label="Lighting effect"></div>
+            </article>
+            <article class="tile">
+              <header><h3>Colour &amp; speed</h3></header>
+              <div class="light-controls">
+                <label class="color-field"><span>Colour</span><input type="color" id="aura-color"></label>
+                <label class="color-field" id="color2-field"><span>Second colour</span><input type="color" id="aura-color2"></label>
+                <button class="ghost" id="aura-from-theme" title="Use the theme's accent colours">Match theme</button>
+              </div>
+              <div class="row-field"><span>Speed</span>
+                <div class="segmented small" id="aura-speed" role="radiogroup" aria-label="Speed"><i class="pill"></i>
+                  <button role="radio" data-speed="slow">Slow</button><button role="radio" data-speed="normal">Normal</button><button role="radio" data-speed="fast">Fast</button>
+                </div>
+              </div>
+              <div class="row-field"><span>Brightness</span><input type="range" min="0" max="3" step="1" id="aura-brightness" aria-label="Brightness"><b class="num" id="aura-bright-val">2</b></div>
+            </article>
+            <article class="tile">
+              <header><h3>Sync devices</h3><span class="muted">Lighting devices Ember found</span></header>
+              <ul class="devices" id="devices"></ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4 · Themes -->
+      <section class="ws" data-ws="4" aria-label="Themes">
+        <div class="themes">
+          <article class="tile gallery-tile">
+            <header><h3>Themes</h3><span class="muted">Muted themes first. Your tweaks are kept per theme.</span></header>
+            <div class="gallery" id="gallery"></div>
+          </article>
+
+          <article class="tile custom-tile">
+            <header>
+              <h3 id="custom-title">Customize</h3>
+              <button class="ghost small" id="theme-reset" hidden>Reset tweaks</button>
+            </header>
+            <div class="issues" id="issues" hidden></div>
+            <div class="tabs" role="tablist" id="custom-tabs">
+              <button role="tab" data-tab="wallpaper" aria-selected="true">Wallpaper</button>
+              <button role="tab" data-tab="colors">Colours</button>
+              <button role="tab" data-tab="type">Type</button>
+              <button role="tab" data-tab="shape">Shape</button>
+              <button role="tab" data-tab="motion">Motion</button>
+              <button role="tab" data-tab="layout">Layout</button>
+            </div>
+            <div class="tab-body" id="custom-body"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 5 · Settings -->
+      <section class="ws" data-ws="5" aria-label="Settings">
+        <div class="settings">
+          <article class="tile">
+            <header><h3>This laptop</h3></header>
+            <dl class="kv" id="device-kv"></dl>
+            <p class="access" id="access-note"></p>
+          </article>
+          <article class="tile">
+            <header><h3>Safety</h3></header>
+            <ul class="plain">
+              <li>Above <b id="s-floor">85 °C</b>, a custom curve can't run a fan slower than the factory curve. Ember raises those points for you.</li>
+              <li>If the CPU or GPU stays at <b id="s-limit">95 °C</b> for 10 seconds while a custom curve is on, Ember restores the factory curves.</li>
+              <li>Ember only writes to laptop models that have been tested. Others get read-only monitoring.</li>
+            </ul>
+          </article>
+          <article class="tile">
+            <header><h3>App</h3></header>
+            <label class="switch-row"><span><b>Demo mode</b><span class="muted">Use a simulated laptop. Nothing is sent to the hardware.</span></span><input type="checkbox" id="demo-toggle" role="switch"></label>
+            <p class="muted">Closing the window keeps Ember running in the tray, so your mode, curves and lighting stay applied. Use Quit to stop it.</p>
+            <div class="actions left"><button class="ghost" id="quit-btn">Quit Ember</button></div>
+          </article>
+          <article class="tile">
+            <header><h3>Shortcuts</h3></header>
+            <dl class="kv keys">
+              <div><dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Switch page</dd></div>
+              <div><dt><kbd>P</kbd></dt><dd>Peek at the wallpaper</dd></div>
+              <div><dt><kbd>Esc</kbd></dt><dd>Leave peek</dd></div>
+            </dl>
+            <p class="muted" id="version"></p>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="drop-hint" id="drop-hint">Drop images to add them as wallpapers</div>
+
+  <script src="js/bridge.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

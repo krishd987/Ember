@@ -1,0 +1,22 @@
+[package]
+name = "ember-app"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Ember — performance, fan and lighting control with a riced, theme-able UI"
+
+[[bin]]
+name = "ember"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ember-theme = { path = "../ember-theme" }
+ember-hw = { path = "../ember-hw" }
+tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+

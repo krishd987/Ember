@@ -1,0 +1,16 @@
+[package]
+name = "ember-hw"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Ember hardware layer: sensors, performance modes, fan curves and Aura lighting for ASUS laptops"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+thiserror = "1"
+sysinfo = { version = "0.32", default-features = false, features = ["system", "disk"] }
+
+[target.'cfg(windows)'.dependencies]
+hidapi = { version = "2", default-features = false, features = ["windows-native"] }
+nvml-wrapper = "0.10"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Registry", "Win32_Security"] }
