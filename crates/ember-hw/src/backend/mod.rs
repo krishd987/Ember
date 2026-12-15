@@ -1,16 +1,22 @@
-//! Hardware backends: the real Windows one and a simulator.
+//! Hardware backends: Windows (ATKACPI), Linux (kernel laptop driver),
+//! a read-only monitor and a simulator.
 
 use crate::aura::{AuraState, PowerZones};
 use crate::curve::FanCurve;
 use crate::{Fan, HwError, LightingDevice, PerfMode, Sensors};
 
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) mod gpu;
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) mod hid;
+pub mod linux;
 pub mod monitor;
 pub mod simulated;
 #[cfg(windows)]
 pub mod windows;
 
 pub trait Backend: Send {
-    /// "hardware" or "simulated".
+    /// "hardware", "monitor" or "simulated".
     fn kind(&self) -> &'static str;
     /// BIOS product string, e.g. "ROG Strix G732LXS_G732LXS".
     fn product(&self) -> String;
@@ -40,7 +46,9 @@ pub fn detect(force_simulated: bool) -> Box<dyn Backend> {
     }
     #[cfg(windows)]
     let found = windows::WindowsBackend::open().map(|b| Box::new(b) as Box<dyn Backend>);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    let found = linux::LinuxBackend::open().map(|b| Box::new(b) as Box<dyn Backend>);
+    #[cfg(not(any(windows, target_os = "linux")))]
     let found = None;
     detect_from(found, false)
 }

@@ -1,7 +1,8 @@
 //! Ember's hardware layer.
 //!
-//! [`open`] returns the real backend on Windows (ATKACPI + Aura HID) and a
-//! simulated one elsewhere or when the ASUS driver isn't present. Writes go
+//! [`open`] returns the real backend on Windows (ATKACPI + HID) or Linux
+//! (the kernel laptop driver + hidraw), a read-only monitor when neither is
+//! present, or the simulator in Demo mode. Writes go
 //! through [`Hardware`], which refuses them on unverified models and enforces
 //! the fan-curve safety floor.
 
@@ -80,8 +81,10 @@ pub struct DeviceInfo {
     pub product: String,
     pub cpu_name: String,
     pub gpu_name: Option<String>,
-    /// "hardware" or "simulated".
+    /// "hardware", "monitor" or "simulated".
     pub backend: &'static str,
+    /// "windows", "linux" or "macos".
+    pub platform: &'static str,
     pub verified: Option<ModelSupport>,
     pub lighting_devices: Vec<LightingDevice>,
 }
@@ -173,6 +176,7 @@ impl Hardware {
             cpu_name: system::cpu_name(),
             gpu_name: self.backend.gpu_name(),
             backend: self.backend.kind(),
+            platform: std::env::consts::OS,
             verified: self.support,
             lighting_devices: self.backend.lighting_devices(),
         }
@@ -211,6 +215,13 @@ impl Hardware {
         self.require("performance modes", |s| s.perf_modes)?;
         self.backend.set_mode(m)?;
         self.mode = m;
+        // Switching mode restores that mode's factory curves. Some backends
+        // (Linux) can only read the active mode's curve, so learn it now.
+        for f in [Fan::Cpu, Fan::Gpu] {
+            if let Ok(c) = self.backend.read_curve(m, f) {
+                self.factory.insert((m, f), c);
+            }
+        }
         self.custom_curves = false;
         Ok(())
     }

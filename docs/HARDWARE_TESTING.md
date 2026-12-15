@@ -7,7 +7,7 @@ The G732LXS entry is there so the first tester can try writes. **It hasn't been 
 ## Before you start
 
 - Plug in the charger and close other fan or lighting tools, including the vendor's own control app, so they don't overwrite Ember's changes.
-- Keep a temperature monitor open (for example HWiNFO) to cross-check Ember's readings.
+- Keep a temperature monitor open to cross-check Ember's readings: HWiNFO on Windows, `sensors` (lm-sensors) or `nvidia-smi` on Linux.
 - Know how to reset the factory curves: **Performance → Reset to factory**. A full shutdown also clears custom curves.
 
 ## Checklist
@@ -17,8 +17,8 @@ Do the steps in order. Record each result as pass or fail, along with the model 
 ### Readings
 
 1. **Settings** shows your model and says it is verified. The top bar shows no "Demo data" or "Readings only" chip, and **Settings → Where readings come from** lists Laptop firmware for CPU temperature and fan speeds.
-2. The CPU and GPU temperatures on the Overview are within 3 °C of HWiNFO.
-3. The fan speeds track HWiNFO's values and read **Off** when the fans stop.
+2. The CPU and GPU temperatures on the Overview are within 3 °C of your monitor.
+3. The fan speeds track your monitor's values and read **Off** when the fans stop.
 4. GPU load, clock and power appear while a game or benchmark is running.
 
 ### Performance modes
@@ -43,7 +43,7 @@ Do the steps in order. Record each result as pass or fail, along with the model 
 16. Brightness 0 to 3 changes the backlight. 0 turns it off.
 17. In each zone, unticking **While on** turns that zone off. Unticking **While asleep** keeps it dark during sleep.
 18. The rear light (if fitted) follows the effect.
-19. The lighting survives a restart of Ember and of Windows.
+19. The lighting survives a restart of Ember and of the computer.
 
 ### Per-key colours
 
@@ -52,6 +52,16 @@ Do the steps in order. Record each result as pass or fail, along with the model 
 22. **Fill** paints every key; **Undo** brings back the previous colours.
 23. Restart Ember. The painted colours come back.
 24. Picking an effect switches back to it; choosing **Paint keys** again shows the painted colours.
+
+## Linux
+
+Run the same checklist, then these extra steps. Note your distribution and the output of `uname -r`.
+
+25. `ls /sys/devices/platform/asus-nb-wmi` lists `throttle_thermal_policy`, and `sensors` shows an `asus` device with two fans. If not, Ember shows **Readings only**.
+26. **Settings → Where readings come from** lists Linux kernel drivers for CPU temperature and fan speeds.
+27. Without the udev rule, changing the mode shows "permission denied". After installing the .deb or .rpm (or the rule by hand, see the README), the same change works without root.
+28. After **Apply curve**, `cat /sys/class/hwmon/hwmon*/pwm1_enable` for the `asus_custom_fan_curve` device prints `1`; switching mode sets it back to `2`.
+29. Lighting and per-key colours (steps 14 to 24) work through hidraw.
 
 ## Reporting
 

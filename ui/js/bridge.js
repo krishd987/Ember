@@ -122,13 +122,13 @@
     get_info: () => ({
       device: {
         product: "Demo laptop (browser preview)", cpu_name: "Intel Core i9-10980HK", gpu_name: "NVIDIA GeForce RTX 2080 Super",
-        backend: "simulated", verified: null,
+        backend: "simulated", platform: "linux", verified: null,
         lighting_devices: [
           { id: "demo-keyboard", name: "Laptop keyboard, logo & lightbar", kind: "laptop_keyboard", controllable: true },
           { id: "demo-mouse", name: "Gaming mouse", kind: "mouse", controllable: false },
         ],
       },
-      can_write: true, mode: st.mode, aura: clone(st.aura), zones: clone(st.zones), demo: true, version: "0.2.0 (preview)",
+      can_write: true, mode: st.mode, aura: clone(st.aura), zones: clone(st.zones), demo: true, version: "0.3.0 (preview)",
       keyboard: window.EMBER_KEYBOARD || null, per_key: clone(st.per_key),
     }),
     get_sensors: sensors,

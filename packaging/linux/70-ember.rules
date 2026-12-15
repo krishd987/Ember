@@ -1,0 +1,12 @@
+# Ember: lets the person signed in to this laptop change lighting,
+# performance mode and fan curves without running Ember as root.
+# Installed by the .deb/.rpm; for the AppImage, see the README.
+
+# Lighting controllers on the laptop's internal USB (hidraw), for the user at the seat.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0b05", TAG+="uaccess"
+
+# Performance mode, from the kernel's laptop driver.
+ACTION=="add", SUBSYSTEM=="platform", KERNEL=="asus-nb-wmi", RUN+="/bin/sh -c 'chmod 0666 /sys%p/throttle_thermal_policy /sys/firmware/acpi/platform_profile 2>/dev/null; true'"
+
+# Custom fan curves.
+ACTION=="add", SUBSYSTEM=="hwmon", ATTR{name}=="asus_custom_fan_curve", RUN+="/bin/sh -c 'chmod 0666 /sys%p/pwm*_enable /sys%p/pwm*_auto_point*_temp /sys%p/pwm*_auto_point*_pwm 2>/dev/null; true'"

@@ -1,5 +1,5 @@
-//! Read-only fallback when the firmware interface can't be opened: system
-//! readings (and the GPU driver on Windows) only. Every write is refused.
+//! Read-only fallback when the laptop's firmware interface can't be opened:
+//! system readings, CPU temperature and the GPU driver only. Every write is refused.
 
 use super::Backend;
 use crate::aura::{AuraState, Color, PowerZones};
@@ -11,8 +11,8 @@ use crate::{Fan, HwError, LightingDevice, PerfMode, Sensors};
 pub struct Monitor {
     stats: SystemStats,
     product: String,
-    #[cfg(windows)]
-    gpu: super::windows::GpuStats,
+    #[cfg(any(windows, target_os = "linux"))]
+    gpu: super::gpu::GpuStats,
 }
 
 impl Monitor {
@@ -22,9 +22,9 @@ impl Monitor {
             #[cfg(windows)]
             product: super::windows::bios_product(),
             #[cfg(not(windows))]
-            product: "Unknown laptop".into(),
-            #[cfg(windows)]
-            gpu: super::windows::GpuStats::open(),
+            product: super::linux::product_at(std::path::Path::new("/")),
+            #[cfg(any(windows, target_os = "linux"))]
+            gpu: super::gpu::GpuStats::open(),
         }
     }
 }
@@ -43,9 +43,9 @@ impl Backend for Monitor {
         self.product.clone()
     }
     fn gpu_name(&self) -> Option<String> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         return self.gpu.name();
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         None
     }
     fn sensors(&mut self) -> Sensors {
@@ -65,6 +65,14 @@ impl Backend for Monitor {
             let (t, src) = crate::readings::cpu_temp(None, super::windows::thermal_zone_kelvin());
             s.cpu_temp_c = t;
             s.sources.cpu_temp = src;
+            self.gpu.fill(&mut s, None);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            s.cpu_temp_c = super::linux::cpu_temp_at(std::path::Path::new("/"));
+            if s.cpu_temp_c.is_some() {
+                s.sources.cpu_temp = crate::readings::Source::Kernel;
+            }
             self.gpu.fill(&mut s, None);
         }
         s

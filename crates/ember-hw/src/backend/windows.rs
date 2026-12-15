@@ -5,7 +5,8 @@ use super::Backend;
 use crate::aura::{self, AuraState, PowerZones};
 use crate::curve::FanCurve;
 use crate::system::SystemStats;
-use crate::{readings, Fan, HwError, LightingDevice, LightingKind, PerfMode, Sensors};
+use super::gpu::GpuStats;
+use crate::{readings, Fan, HwError, LightingDevice, PerfMode, Sensors};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE};
@@ -146,40 +147,6 @@ pub(crate) fn bios_product() -> String {
     String::from_utf16_lossy(&buf[..len])
 }
 
-/// NVIDIA GPU readings through the graphics driver (NVML), when present.
-pub(crate) struct GpuStats {
-    nvml: Option<nvml_wrapper::Nvml>,
-}
-
-impl GpuStats {
-    pub(crate) fn open() -> Self {
-        GpuStats { nvml: nvml_wrapper::Nvml::init().ok() }
-    }
-
-    pub(crate) fn name(&self) -> Option<String> {
-        self.nvml.as_ref()?.device_by_index(0).ok()?.name().ok()
-    }
-
-    /// Fill the GPU fields of `s`; `firmware_temp` is the fallback temperature.
-    pub(crate) fn fill(&self, s: &mut Sensors, firmware_temp: Option<i32>) {
-        let mut driver_temp = None;
-        if let Some(gpu) = self.nvml.as_ref().and_then(|n| n.device_by_index(0).ok()) {
-            use nvml_wrapper::enum_wrappers::device::{Clock, TemperatureSensor};
-            driver_temp = gpu.temperature(TemperatureSensor::Gpu).ok().map(|t| t as f64);
-            s.gpu_usage_pct = gpu.utilization_rates().ok().map(|u| u.gpu as f64);
-            s.gpu_clock_mhz = gpu.clock_info(Clock::Graphics).ok();
-            s.gpu_mem_clock_mhz = gpu.clock_info(Clock::Memory).ok();
-            s.gpu_power_w = gpu.power_usage().ok().map(|mw| mw as f64 / 1000.0);
-            if s.gpu_usage_pct.is_some() || s.gpu_clock_mhz.is_some() {
-                s.sources.gpu_stats = readings::Source::GpuDriver;
-            }
-        }
-        let (t, src) = readings::gpu_temp(driver_temp, firmware_temp);
-        s.gpu_temp_c = t;
-        s.sources.gpu_temp = src;
-    }
-}
-
 /// The hottest Windows thermal zone, in Kelvin, from performance counters.
 pub(crate) fn thermal_zone_kelvin() -> Option<f64> {
     use windows_sys::Win32::System::Performance::{
@@ -237,31 +204,6 @@ impl WindowsBackend {
         })
     }
 
-    /// Send `messages` to every Aura interface whose product id is in `pids`.
-    fn hid_write(&mut self, pids: &[u16], messages: &[&[u8]], feature: bool) -> Result<(), HwError> {
-        let api = self.hid.as_mut().ok_or_else(|| HwError::Io("HID unavailable".into()))?;
-        let _ = api.refresh_devices();
-        let mut wrote = false;
-        let targets: Vec<_> = api
-            .device_list()
-            .filter(|d| d.vendor_id() == aura::ASUS_VID && pids.contains(&d.product_id()))
-            .filter(|d| d.usage_page() == 0xff31 || d.usage_page() == 0)
-            .map(|d| d.path().to_owned())
-            .collect();
-        for path in targets {
-            if let Ok(dev) = api.open_path(&path) {
-                for m in messages {
-                    let r = if feature { dev.send_feature_report(m) } else { dev.write(m).map(|_| ()) };
-                    wrote |= r.is_ok();
-                }
-            }
-        }
-        if wrote {
-            Ok(())
-        } else {
-            Err(HwError::Io("no lighting controller accepted the message".into()))
-        }
-    }
 }
 
 impl Backend for WindowsBackend {
@@ -322,56 +264,18 @@ impl Backend for WindowsBackend {
     }
 
     fn set_aura(&mut self, s: &AuraState) -> Result<(), HwError> {
-        let msg = aura::effect_message(s);
-        let main = self.hid_write(aura::LAPTOP_AURA_PIDS, &[&msg, &aura::MESSAGE_SET, &aura::MESSAGE_APPLY], false);
-        let _ = self.hid_write(aura::REAR_LIGHT_PIDS, &[&msg, &aura::MESSAGE_SET, &aura::MESSAGE_APPLY], false);
-        let _ = self.hid_write(aura::LAPTOP_AURA_PIDS, &[&aura::brightness_message(s.brightness)], true);
-        main
+        super::hid::set_aura(self.hid.as_mut(), s)
     }
 
     fn set_power_zones(&mut self, z: &PowerZones) -> Result<(), HwError> {
-        self.hid_write(aura::LAPTOP_AURA_PIDS, &[&aura::power_message(z)], false)
+        super::hid::set_power_zones(self.hid.as_mut(), z)
     }
 
     fn set_per_key(&mut self, frame: &[aura::Color; crate::keyboard::LED_COUNT]) -> Result<(), HwError> {
-        let packets = aura::per_key_packets(frame);
-        let refs: Vec<&[u8]> = packets.iter().map(|p| &p[..]).collect();
-        self.hid_write(aura::LAPTOP_AURA_PIDS, &refs, true)
+        super::hid::set_per_key(self.hid.as_mut(), frame)
     }
 
     fn lighting_devices(&self) -> Vec<LightingDevice> {
-        let Some(api) = self.hid.as_ref() else { return vec![] };
-        let mut out: Vec<LightingDevice> = Vec::new();
-        for d in api.device_list().filter(|d| d.vendor_id() == aura::ASUS_VID) {
-            let id = format!("{:04x}", d.product_id());
-            if out.iter().any(|x| x.id == id) {
-                continue;
-            }
-            let pid = d.product_id();
-            let label = d.product_string().unwrap_or("ASUS device").trim().to_string();
-            let lower = label.to_lowercase();
-            let (kind, controllable) = if aura::LAPTOP_AURA_PIDS.contains(&pid) {
-                (LightingKind::LaptopKeyboard, true)
-            } else if aura::REAR_LIGHT_PIDS.contains(&pid) {
-                (LightingKind::RearLight, true)
-            } else if lower.contains("mouse") || lower.contains("gladius") || lower.contains("keris") {
-                (LightingKind::Mouse, false)
-            } else if lower.contains("keyboard") || lower.contains("falchion") || lower.contains("claymore") {
-                (LightingKind::Keyboard, false)
-            } else if lower.contains("headset") || lower.contains("delta") {
-                (LightingKind::Headset, false)
-            } else if lower.contains("ssd") || lower.contains("strix arion") || lower.contains("enclosure") {
-                (LightingKind::Storage, false)
-            } else {
-                continue; // not a lighting device we can name
-            };
-            let name = match kind {
-                LightingKind::LaptopKeyboard => "Laptop keyboard, logo & lightbar".to_string(),
-                LightingKind::RearLight => "Rear light".to_string(),
-                _ => label,
-            };
-            out.push(LightingDevice { id, name, kind, controllable });
-        }
-        out
+        super::hid::devices(self.hid.as_ref())
     }
 }

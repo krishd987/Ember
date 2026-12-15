@@ -6,12 +6,14 @@ use serde::Serialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
-    /// The laptop's firmware interface (ATKACPI).
+    /// The laptop's firmware interface (ATKACPI on Windows).
     Firmware,
     /// The graphics driver (NVML).
     GpuDriver,
     /// Windows performance counters (thermal zone).
     Windows,
+    /// Linux kernel drivers (hwmon, thermal zones).
+    Kernel,
     /// The simulated laptop (Demo mode).
     Simulated,
     /// No source gave a usable value.

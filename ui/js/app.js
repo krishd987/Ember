@@ -191,7 +191,7 @@ const sendPatchNow = debounce((p) => { pending = {}; sendPatch(p); }, 30);
 
 // ------------------------------------------------------------ sensors
 const SOURCE_TEXT = {
-  firmware: "Laptop firmware", gpu_driver: "Graphics driver", windows: "Windows thermal sensor",
+  firmware: "Laptop firmware", gpu_driver: "Graphics driver", windows: "Windows thermal sensor", kernel: "Linux kernel drivers",
   simulated: "Simulated (Demo mode)", missing: "Not available",
 };
 let lastSources = "";
@@ -205,7 +205,7 @@ function renderSources(src) {
   const missing = Object.values(src).includes("missing");
   $("#source-note").textContent = Object.values(src).includes("simulated")
     ? "These numbers are made up by Demo mode. Turn Demo mode off for real readings."
-    : missing ? "GPU readings stay empty while the NVIDIA GPU is asleep, and fan speeds need the firmware interface." : "";
+    : missing ? "GPU readings stay empty while the NVIDIA GPU is asleep, and fan speeds need the laptop driver." : "";
 }
 
 function onSensors(s) {
@@ -825,6 +825,10 @@ function bindTab(body) {
 }
 
 // ------------------------------------------------------------ settings page
+const MONITOR_NOTE = {
+  windows: "Ember couldn't open the laptop's firmware interface (ATKACPI), so fan speeds and modes aren't available. Install the laptop maker's system control driver, then restart Ember.",
+  linux: "The kernel's laptop driver isn't loaded, so fan speeds and modes aren't available. Check the Linux section of Ember's README, then restart Ember.",
+};
 function renderSettings() {
   const d = state.info.device;
   const v = d.verified;
@@ -840,7 +844,7 @@ function renderSettings() {
   chip.title = d.backend === "simulated" ? "Demo mode is on: readings are simulated. Turn it off in Settings." : "Ember couldn't open the firmware interface. See Settings.";
   chip.onclick = () => goto(5);
   if (d.backend === "simulated") { acc.className = "access warn"; acc.textContent = "Demo mode is on, so every reading is simulated and nothing reaches the hardware. Turn it off to see your laptop's real temperatures and fans."; }
-  else if (d.backend === "monitor") { acc.className = "access ro"; acc.textContent = "Ember couldn't open the laptop's firmware interface (ATKACPI), so fan speeds, temperatures and modes aren't available. Install the laptop maker's system control driver, then restart Ember."; }
+  else if (d.backend === "monitor") { acc.className = "access ro"; acc.textContent = MONITOR_NOTE[d.platform] || MONITOR_NOTE.windows; }
   else if (v) { acc.className = "access ok"; acc.textContent = `${v.name} is verified. Modes, fan curves and lighting can be changed.`; }
   else { acc.className = "access ro"; acc.textContent = "This model hasn't been tested with Ember yet, so it only shows readings. Nothing is written to the hardware."; }
   $("#demo-toggle").checked = state.info.demo;
